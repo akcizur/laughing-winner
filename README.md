@@ -1,44 +1,53 @@
-# laughing-winner
+# Third Person Gameplay Playtest
 
-## Third Person Controller Web App
+A focused third-person movement sandbox built with React, Vite and Three.js. This repository is trimmed to the playable test scene and the systems needed to exercise the character controller.
 
-The repository now includes the imported `as-main.zip` application as the runnable Vite + React 19 + Three.js project at the repository root.
-
-### App
-
-- React 19
-- Vite
-- Three.js / WebGL 2
-- Tailwind CSS v4 via `@tailwindcss/vite`
-- Keyboard/mouse, touch and Gamepad API input
-- Mixamo GLB character asset
-- OBB/capsule physics
-- camera spring-arm and trauma shake
-- spatial mini-map
-- controller inspector
-- localStorage configuration persistence
-- procedural Web Audio effects
-
-### Commands
+## Run locally
 
 ```bash
 npm install
 npm run dev
-npm run lint
-npm run build
-npm run preview
 ```
 
-The application listens on port 3000 during development.
+Open the local URL printed by Vite (default port 3000).
 
-### Assets
+## Controls
 
-`public/assets/` contains the imported Mixamo model and grid textures from the supplied `as-main.zip`.
+| Action | Keyboard / mouse | Gamepad | Touch |
+|---|---|---|---|
+| Move | WASD / arrows | Left stick / D-pad | Left virtual stick |
+| Run | Shift | Triggers / bumpers | Push joystick to outer ring or use sprint lock |
+| Jump | Space | A / Cross | Jump button |
+| Kick | F | X / mapped action | Kick button |
+| Fall / get up | K / G | B / mapped action | Fall / get up button |
+| Camera | Mouse drag / captured mouse | Right stick | Drag on right side |
 
-### CPC source
+The game automatically detects keyboard, touch and connected gamepad input. Use the top-right controls to mute audio, cycle the camera preset, capture the mouse or reset the player.
 
-The earlier Containers Privacy Chromium scaffold is still retained under `cpc/`, `docs/`, and `sync/`. It is a separate Chromium 124.x overlay and is not required by the React application.
+## Included gameplay systems
 
-## Source import
+- Third-person character movement, run, jump and air state
+- Capsule-vs-OBB collision and a compact obstacle test area
+- Mixamo character and procedural fallback mannequin
+- Spring-arm camera, camera collision, dynamic FOV and landing / impact shake
+- Keyboard, Gamepad API and mobile dual-stick controls
+- Footsteps, jump and impact sound effects
+- Small runtime HUD for movement state, speed, FPS and active input
 
-Imported from the supplied `as-main.zip` archive on 2026-10-08.
+## Project structure
+
+```
+src/
+  components/
+    MobileTouchControls.tsx
+    ThirdPersonViewport.tsx
+  types/controller.ts
+  utils/
+    audioManager.ts
+    physics.ts
+public/assets/
+  models/
+  textures/
+```
+
+`PRD.md` retains the source gameplay specification. There is no Chromium/CPC source tree, editor drawer, scene graph or code exporter in this playtest build.

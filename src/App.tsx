@@ -1,35 +1,14 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Camera,
-  Crosshair,
-  Gamepad2,
-  Keyboard,
-  RotateCcw,
-  SlidersHorizontal,
-  Smartphone,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
-import { ThirdPersonViewport } from './components/ThirdPersonViewport';
-import { ActiveTab, ControllerDrawer } from './components/ControllerDrawer';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Gamepad2, Keyboard, RotateCcw, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { MobileTouchControls, TouchInputState } from './components/MobileTouchControls';
-import { SpatialMiniMap } from './components/SpatialMiniMap';
+import { ThirdPersonViewport } from './components/ThirdPersonViewport';
 import {
   AnimationName,
   CAMERA_PRESETS,
   CameraPresetId,
-  CollisionLayer,
   ControllerParams,
-  CSGBoxConfig,
-  GridTextureColor,
   INITIAL_WORLD_BOXES,
   InputDeviceMode,
-  InputPreference,
   loadPersistedParams,
   PlayerTelemetry,
   savePersistedParams,
@@ -37,11 +16,17 @@ import {
 import { audioManager } from './utils/audioManager';
 
 function getInitialInputDevice(): InputDeviceMode {
-  if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
-    return 'touch';
-  }
-  return 'keyboard';
+  return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+    ? 'touch'
+    : 'keyboard';
 }
+
+const CAMERA_ORDER: CameraPresetId[] = [
+  'godot_default',
+  'close_combat',
+  'wide_adventure',
+  'isometric',
+];
 
 const INITIAL_TELEMETRY: PlayerTelemetry = {
   position: [0, 0, 0],
@@ -64,21 +49,19 @@ const INITIAL_TELEMETRY: PlayerTelemetry = {
   cameraShakeAmount: 0,
 };
 
-const PRESET_ORDER: CameraPresetId[] = [
-  'godot_default',
-  'close_combat',
-  'wide_adventure',
-  'isometric',
-];
-
-const INPUT_PREF_ORDER: InputPreference[] = ['auto', 'touch', 'keyboard', 'gamepad'];
+function DeviceIcon({ device }: { device: InputDeviceMode }) {
+  if (device === 'touch') return <Smartphone className="h-3.5 w-3.5" />;
+  if (device === 'gamepad') return <Gamepad2 className="h-3.5 w-3.5" />;
+  return <Keyboard className="h-3.5 w-3.5" />;
+}
 
 export default function App() {
-  const [params, setParams] = useState<ControllerParams>(() => loadPersistedParams());
-  const [boxes, setBoxes] = useState<CSGBoxConfig[]>(INITIAL_WORLD_BOXES);
+  const [params, setParams] = useState<ControllerParams>(() => ({
+    ...loadPersistedParams(),
+    inputPreference: 'auto',
+  }));
   const [detectedDevice, setDetectedDevice] = useState<InputDeviceMode>(getInitialInputDevice);
   const [telemetry, setTelemetry] = useState<PlayerTelemetry>(INITIAL_TELEMETRY);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('none');
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [requestedActionAnimation, setRequestedActionAnimation] = useState<{
@@ -92,8 +75,7 @@ export default function App() {
   } | null>(null);
 
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
-  const lastTelemetryTickRef = useRef<number>(0);
-
+  const lastTelemetryTickRef = useRef(0);
   const touchInputRef = useRef<TouchInputState>({
     moveX: 0,
     moveY: 0,
@@ -103,22 +85,18 @@ export default function App() {
     force: 0,
   });
 
-  // M16: Persist ControllerParams (`CFG`) to localStorage on every change
-  useEffect(() => {
-    savePersistedParams(params);
-  }, [params]);
+  useEffect(() => savePersistedParams(params), [params]);
 
-  // Effective input device: follows automatic hardware detection unless manually overridden
-  const effectiveInputDevice: InputDeviceMode =
+  const effectiveInputDevice =
     params.inputPreference === 'auto' ? detectedDevice : params.inputPreference;
 
   const handleInputDeviceDetected = useCallback((device: InputDeviceMode) => {
-    setDetectedDevice((prev) => (prev === device ? prev : device));
+    setDetectedDevice((current) => (current === device ? current : device));
   }, []);
 
   const handleTelemetryUpdate = useCallback((next: PlayerTelemetry) => {
     const now = performance.now();
-    if (now - lastTelemetryTickRef.current >= 48) {
+    if (now - lastTelemetryTickRef.current >= 80) {
       lastTelemetryTickRef.current = now;
       setTelemetry(next);
     }
@@ -128,278 +106,62 @@ export default function App() {
     setCameraDeltaSignal({ dx, dy, timestamp: performance.now() });
   }, []);
 
-  const handleCycleCameraPreset = () => {
-    const currentIdx = PRESET_ORDER.indexOf(params.cameraPreset);
-    const nextKey = PRESET_ORDER[(currentIdx + 1) % PRESET_ORDER.length];
-    const preset = CAMERA_PRESETS[nextKey];
-    setParams((prev) => ({
-      ...prev,
-      cameraPreset: nextKey,
-      cameraMountY: preset.mountY,
-      cameraOffsetX: preset.offsetX,
-      cameraOffsetY: preset.offsetY,
-      cameraOffsetZ: preset.offsetZ,
-    }));
-  };
+  const handleTriggerAnimation = useCallback((name: AnimationName) => {
+    setRequestedActionAnimation({ name, timestamp: performance.now() });
+  }, []);
 
-  const handleCycleInputPreference = () => {
-    const idx = INPUT_PREF_ORDER.indexOf(params.inputPreference);
-    const nextPref = INPUT_PREF_ORDER[(idx + 1) % INPUT_PREF_ORDER.length];
-    setParams((prev) => ({ ...prev, inputPreference: nextPref }));
-  };
+  const handleResetPlayer = useCallback(() => {
+    setResetSignal((current) => current + 1);
+    audioManager.unlock();
+  }, []);
 
-  const handleToggleMute = () => {
-    const nextMuted = !params.audioMuted;
-    setParams((prev) => ({ ...prev, audioMuted: nextMuted }));
-    if (!nextMuted) {
-      audioManager.unlock();
-      audioManager.playFootstep(false, 'map/floor');
-    }
-  };
+  const handleToggleMute = useCallback(() => {
+    setParams((current) => {
+      const audioMuted = !current.audioMuted;
+      if (!audioMuted) audioManager.unlock();
+      return { ...current, audioMuted };
+    });
+  }, []);
 
-  const handleRequestPointerLock = () => {
+  const handleCycleCameraPreset = useCallback(() => {
+    setParams((current) => {
+      const index = CAMERA_ORDER.indexOf(current.cameraPreset);
+      const nextId = CAMERA_ORDER[(index + 1) % CAMERA_ORDER.length];
+      const preset = CAMERA_PRESETS[nextId];
+      return {
+        ...current,
+        cameraPreset: nextId,
+        cameraMountY: preset.mountY,
+        cameraOffsetX: preset.offsetX,
+        cameraOffsetY: preset.offsetY,
+        cameraOffsetZ: preset.offsetZ,
+      };
+    });
+  }, []);
+
+  const handlePointerCapture = useCallback(() => {
     audioManager.unlock();
     const canvas = canvasContainerRef.current?.querySelector('canvas');
-    if (canvas && document.pointerLockElement !== canvas) {
-      canvas.requestPointerLock?.();
-    } else if (document.pointerLockElement) {
+    if (!canvas) return;
+    if (document.pointerLockElement === canvas) {
       document.exitPointerLock?.();
+    } else {
+      canvas.requestPointerLock?.();
     }
-  };
+  }, []);
 
-  const handleResetPlayer = () => {
-    setResetSignal((prev) => prev + 1);
-  };
-
-  const handleTriggerAnimation = (name: AnimationName) => {
-    setRequestedActionAnimation({ name, timestamp: performance.now() });
-  };
-
-  const handleSpawnBox = (color: GridTextureColor, size: [number, number, number]) => {
-    const yaw = telemetry.playerRotationY;
-    const dist = 3.2 + size[2] * 0.5;
-    const spawnX = Number((telemetry.position[0] - Math.sin(yaw) * dist).toFixed(2));
-    const spawnZ = Number((telemetry.position[2] - Math.cos(yaw) * dist).toFixed(2));
-    const spawnY = Number((size[1] * 0.5).toFixed(2));
-
-    const newBox: CSGBoxConfig = {
-      id: `box_${boxes.length + 1}`,
-      name: `box_${boxes.length + 1} (OBB)`,
-      position: [spawnX, spawnY, spawnZ],
-      size,
-      rotationY: Number((yaw + 0.25).toFixed(3)),
-      color,
-      isOriginal: false,
-      layer: CollisionLayer.WORLD,
-    };
-    setBoxes((prev) => [...prev, newBox]);
-  };
-
-  const handleSpawnParkourSteps = () => {
-    const baseSteps: CSGBoxConfig[] = [
-      {
-        id: `step_${boxes.length + 1}`,
-        name: 'step_1 (OBB)',
-        position: [2.2, 0.4, 2.5],
-        size: [1.8, 0.8, 1.8],
-        rotationY: 0.15,
-        color: 'Orange',
-        isOriginal: false,
-        layer: CollisionLayer.WORLD,
-      },
-      {
-        id: `step_${boxes.length + 2}`,
-        name: 'step_2 (OBB)',
-        position: [4.4, 0.85, 4.2],
-        size: [2.0, 1.7, 2.0],
-        rotationY: -0.2,
-        color: 'Red',
-        isOriginal: false,
-        layer: CollisionLayer.WORLD,
-      },
-      {
-        id: `step_${boxes.length + 3}`,
-        name: 'step_3 (OBB)',
-        position: [6.8, 1.35, 2.6],
-        size: [2.4, 2.7, 2.4],
-        rotationY: 0.3,
-        color: 'Green',
-        isOriginal: false,
-        layer: CollisionLayer.WORLD,
-      },
-    ];
-    setBoxes((prev) => [...prev, ...baseSteps]);
-  };
-
-  const handleResetBoxes = () => {
-    setBoxes(INITIAL_WORLD_BOXES);
-  };
+  const deviceLabel = effectiveInputDevice === 'keyboard'
+    ? 'KEYBOARD'
+    : effectiveInputDevice === 'touch'
+      ? 'TOUCH'
+      : 'GAMEPAD';
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-slate-950 select-none touch-none">
-      {/* 3-Zone Top Navigation Bar Contract */}
-      <header className="absolute top-0 left-0 right-0 h-13 md:h-14 z-20 flex items-center justify-between px-4 md:px-6 bg-slate-950/75 backdrop-blur-md border-b border-white/10">
-        {/* Zone 1: Single text element wordmark */}
-        <a
-          href="#viewport"
-          onClick={(e) => {
-            e.preventDefault();
-            setActiveTab('none');
-          }}
-          className="text-sm md:text-base font-display font-bold tracking-tight text-white whitespace-nowrap truncate"
-        >
-          Third Person Controller
-        </a>
-
-        {/* Zone 2: Clean text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-300">
-          <a
-            href="#viewport"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('none');
-            }}
-            className={`py-1 transition-colors whitespace-nowrap ${
-              activeTab === 'none'
-                ? 'text-white underline underline-offset-8 decoration-amber-400 decoration-2'
-                : 'hover:text-white hover:underline hover:underline-offset-8'
-            }`}
-          >
-            Viewport
-          </a>
-          <a
-            href="#inspector"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab(activeTab === 'inspector' ? 'none' : 'inspector');
-            }}
-            className={`py-1 transition-colors whitespace-nowrap ${
-              activeTab === 'inspector'
-                ? 'text-white underline underline-offset-8 decoration-amber-400 decoration-2'
-                : 'hover:text-white hover:underline hover:underline-offset-8'
-            }`}
-          >
-            Inspector
-          </a>
-          <a
-            href="#scene-graph"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab(activeTab === 'scene_graph' ? 'none' : 'scene_graph');
-            }}
-            className={`py-1 transition-colors whitespace-nowrap ${
-              activeTab === 'scene_graph'
-                ? 'text-white underline underline-offset-8 decoration-amber-400 decoration-2'
-                : 'hover:text-white hover:underline hover:underline-offset-8'
-            }`}
-          >
-            Scene Graph
-          </a>
-          <a
-            href="#gdscript"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab(activeTab === 'gdscript' ? 'none' : 'gdscript');
-            }}
-            className={`py-1 transition-colors whitespace-nowrap ${
-              activeTab === 'gdscript'
-                ? 'text-white underline underline-offset-8 decoration-amber-400 decoration-2'
-                : 'hover:text-white hover:underline hover:underline-offset-8'
-            }`}
-          >
-            Export (.gd / HTML)
-          </a>
-          <a
-            href="#prd"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab(activeTab === 'prd' ? 'none' : 'prd');
-            }}
-            className={`py-1 transition-colors whitespace-nowrap ${
-              activeTab === 'prd'
-                ? 'text-white underline underline-offset-8 decoration-amber-400 decoration-2'
-                : 'hover:text-white hover:underline hover:underline-offset-8'
-            }`}
-          >
-            PRD v2.0
-          </a>
-        </nav>
-
-        {/* Zone 3: Primary actions */}
-        <div className="flex items-center gap-2">
-          {/* Audio Mute/Unmute Toggle */}
-          <button
-            onClick={handleToggleMute}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-colors whitespace-nowrap"
-            title={params.audioMuted ? 'Unmute footstep & impact audio' : 'Mute audio'}
-          >
-            {params.audioMuted ? (
-              <VolumeX className="w-3.5 h-3.5 text-red-400" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-            )}
-            <span className="hidden xl:inline">{params.audioMuted ? 'Muted' : 'SFX'}</span>
-          </button>
-
-          {/* Active Input Mode Switcher (Auto / Key / Touch / Gamepad) */}
-          <button
-            onClick={handleCycleInputPreference}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 rounded-lg transition-colors whitespace-nowrap"
-            title="Automatically switches between Key/Mouse, Touch, and Gamepad on input, or click to lock mode"
-          >
-            {effectiveInputDevice === 'touch' && <Smartphone className="w-3.5 h-3.5" />}
-            {effectiveInputDevice === 'keyboard' && <Keyboard className="w-3.5 h-3.5" />}
-            {effectiveInputDevice === 'gamepad' && <Gamepad2 className="w-3.5 h-3.5" />}
-            <span>
-              {params.inputPreference === 'auto'
-                ? `Auto (${effectiveInputDevice === 'keyboard' ? 'Key' : effectiveInputDevice === 'touch' ? 'Touch' : 'Pad'})`
-                : effectiveInputDevice.toUpperCase()}
-            </span>
-          </button>
-
-          <button
-            onClick={handleCycleCameraPreset}
-            className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-colors whitespace-nowrap"
-            title="Cycle camera view preset"
-          >
-            <Camera className="w-3.5 h-3.5 text-amber-400" />
-            <span>{CAMERA_PRESETS[params.cameraPreset].label.split(' ')[0]}</span>
-          </button>
-
-          <button
-            onClick={handleResetPlayer}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg transition-colors whitespace-nowrap"
-            title="Reset player to origin"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Mobile Inspector Sheet Trigger */}
-          <button
-            onClick={() => setActiveTab(activeTab === 'none' ? 'inspector' : 'none')}
-            className="md:hidden min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>{activeTab === 'none' ? 'Settings' : 'Close'}</span>
-          </button>
-
-          {effectiveInputDevice === 'keyboard' && (
-            <button
-              onClick={handleRequestPointerLock}
-              className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>{isPointerLocked ? 'Captured (ESC)' : 'Capture Mouse'}</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Full Viewport 3D Scene */}
-      <main className="w-full h-full">
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#090d16] text-slate-100 select-none touch-none">
+      <main className="absolute inset-0">
         <ThirdPersonViewport
           params={params}
-          boxes={boxes}
+          boxes={INITIAL_WORLD_BOXES}
           activeInputDevice={effectiveInputDevice}
           onInputDeviceDetected={handleInputDeviceDetected}
           onTelemetryUpdate={handleTelemetryUpdate}
@@ -412,7 +174,105 @@ export default function App() {
         />
       </main>
 
-      {/* Dual-Thumb Phone Touch Controller Overlay (Automatically shown when Touch input is active) */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-3 sm:p-5">
+        <div className="pointer-events-auto rounded-xl border border-white/10 bg-slate-950/65 px-3.5 py-2.5 shadow-lg backdrop-blur-xl">
+          <div className="font-display text-sm font-bold tracking-[0.16em] text-white sm:text-base">PLAYTEST</div>
+          <div className="mt-0.5 text-[10px] font-medium tracking-[0.18em] text-slate-400">THIRD PERSON SANDBOX</div>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-white/10 bg-slate-950/65 p-1.5 shadow-lg backdrop-blur-xl">
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            className="grid h-9 w-9 place-items-center rounded-lg text-slate-200 transition hover:bg-white/10"
+            title={params.audioMuted ? 'Enable sound' : 'Mute sound'}
+            aria-label={params.audioMuted ? 'Enable sound' : 'Mute sound'}
+          >
+            {params.audioMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCycleCameraPreset}
+            className="hidden h-9 items-center gap-2 rounded-lg px-2.5 text-xs font-medium text-slate-200 transition hover:bg-white/10 sm:flex"
+            title="Change camera preset"
+          >
+            <Camera className="h-4 w-4 text-amber-300" />
+            {CAMERA_PRESETS[params.cameraPreset].label.split(' ')[0]}
+          </button>
+
+          {effectiveInputDevice === 'keyboard' && (
+            <button
+              type="button"
+              onClick={handlePointerCapture}
+              className={`hidden h-9 items-center rounded-lg px-3 text-xs font-semibold transition sm:flex ${
+                isPointerLocked
+                  ? 'bg-emerald-400/15 text-emerald-200 hover:bg-emerald-400/20'
+                  : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+              }`}
+              title="Capture or release the mouse"
+            >
+              {isPointerLocked ? 'MOUSE CAPTURED · ESC' : 'CAPTURE MOUSE'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleResetPlayer}
+            className="grid h-9 w-9 place-items-center rounded-lg bg-white/8 text-slate-100 transition hover:bg-white/15"
+            title="Reset player to start"
+            aria-label="Reset player"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      <aside className="pointer-events-none absolute left-3 top-[5.25rem] z-10 flex flex-wrap gap-1.5 sm:left-5 sm:top-[5.75rem]" aria-live="polite">
+        <div className="rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-2 backdrop-blur-lg">
+          <div className="text-[9px] font-semibold tracking-[0.15em] text-slate-500">STATE</div>
+          <div className="mt-0.5 font-mono text-xs font-semibold uppercase text-amber-200">{telemetry.fsmState}</div>
+        </div>
+        <div className="rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-2 backdrop-blur-lg">
+          <div className="text-[9px] font-semibold tracking-[0.15em] text-slate-500">SPEED</div>
+          <div className="mt-0.5 font-mono text-xs font-semibold text-white">
+            {telemetry.horizontalSpeed.toFixed(1)} <span className="text-slate-400">m/s</span>
+          </div>
+        </div>
+        <div className="rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-2 backdrop-blur-lg">
+          <div className="text-[9px] font-semibold tracking-[0.15em] text-slate-500">FPS</div>
+          <div className="mt-0.5 font-mono text-xs font-semibold text-white">{telemetry.fps}</div>
+        </div>
+        <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-2 text-[10px] font-semibold tracking-wide text-emerald-200 backdrop-blur-lg">
+          <DeviceIcon device={effectiveInputDevice} />
+          {deviceLabel}
+        </div>
+      </aside>
+
+      {effectiveInputDevice !== 'touch' && (
+        <div className="pointer-events-none absolute bottom-4 left-3 right-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-white/10 bg-slate-950/65 px-3 py-2.5 text-[10px] text-slate-300 shadow-lg backdrop-blur-xl sm:bottom-5 sm:left-5 sm:right-auto sm:max-w-[min(760px,calc(100vw-2.5rem))] sm:px-4 sm:text-xs">
+          {effectiveInputDevice === 'keyboard' ? (
+            <>
+              <span><kbd>W A S D</kbd> Move</span>
+              <span><kbd>SHIFT</kbd> Run</span>
+              <span><kbd>SPACE</kbd> Jump</span>
+              <span><kbd>F</kbd> Kick</span>
+              <span><kbd>K</kbd> Fall</span>
+              <span><kbd>G</kbd> Get up</span>
+              <span><kbd>MOUSE</kbd> Orbit</span>
+            </>
+          ) : (
+            <>
+              <span><kbd>LEFT STICK</kbd> Move</span>
+              <span><kbd>RIGHT STICK</kbd> Camera</span>
+              <span><kbd>A / CROSS</kbd> Jump</span>
+              <span><kbd>RT / LB</kbd> Run</span>
+              <span><kbd>X / B</kbd> Kick / Fall</span>
+            </>
+          )}
+        </div>
+      )}
+
       <MobileTouchControls
         touchInputRef={touchInputRef}
         onCameraTouchDelta={handleCameraTouchDelta}
@@ -420,129 +280,6 @@ export default function App() {
         onTouchActivity={() => handleInputDeviceDetected('touch')}
         joystickMode={params.joystickMode}
         visible={effectiveInputDevice === 'touch'}
-      />
-
-      {/* Top-Left 180x180 Spatial Radar + Compact Telemetry Card */}
-      <div className="absolute top-16 left-4 z-10 pointer-events-none flex items-start gap-2.5">
-        <SpatialMiniMap telemetry={telemetry} boxes={boxes} />
-
-        <div className="px-3.5 py-2.5 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-white/15 shadow-xl space-y-1.5 min-w-[215px]">
-          <div className="flex items-center justify-between gap-3 text-xs text-slate-300">
-            <span className="font-display font-semibold text-white">CharacterBody3D</span>
-            <span className="font-mono tabular-nums text-amber-300 uppercase">
-              {telemetry.fsmState} · {telemetry.fps} FPS
-            </span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5 pt-1 border-t border-white/10 font-mono text-xs tabular-nums">
-            <div>
-              <div className="text-[10px] text-slate-400 font-sans">Speed</div>
-              <div className="text-white font-medium">
-                {telemetry.horizontalSpeed.toFixed(1)} m/s
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-400 font-sans">Surface</div>
-              <div className="text-white font-medium truncate">
-                {telemetry.activeFloorName.replace('map/', '')}
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-400 font-sans">Input</div>
-              <div className="text-emerald-300 font-medium uppercase">
-                {effectiveInputDevice === 'keyboard'
-                  ? 'Key'
-                  : effectiveInputDevice === 'touch'
-                    ? 'Touch'
-                    : 'Pad'}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Adaptive Bottom Controls Bar for Keyboard/Mouse and Gamepad modes */}
-      {effectiveInputDevice !== 'touch' && (
-        <div className="absolute bottom-4 left-4 z-10 pointer-events-none flex flex-wrap items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-950/75 backdrop-blur-md border border-white/15 text-xs text-slate-300">
-          {effectiveInputDevice === 'keyboard' ? (
-            <>
-              <span>
-                <strong className="font-mono text-white">WASD / Arrows</strong> Move
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-white">Shift</strong> Run (
-                {params.runningSpeed.toFixed(1)} m/s)
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-white">Space</strong> Jump
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-white">F / K / G</strong> Kick / Fall / Get Up
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-white">Mouse Drag or Capture</strong> Orbit
-              </span>
-            </>
-          ) : (
-            <>
-              <span>
-                <strong className="font-mono text-amber-300">L-Stick / D-Pad</strong> Move
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-amber-300">R-Stick</strong> Orbit Camera
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-amber-300">A / Cross</strong> Jump
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-amber-300">RT / LB / L3</strong> Sprint
-              </span>
-              <span aria-hidden="true" className="text-slate-500">
-                ·
-              </span>
-              <span>
-                <strong className="font-mono text-amber-300">X / B</strong> Kick / Fall (
-                {telemetry.gamepadMappingType})
-              </span>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Responsive Inspector / Scene Graph / GDScript & AIO Exporter / PRD v2.0 Drawer */}
-      <ControllerDrawer
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onClose={() => setActiveTab('none')}
-        params={params}
-        onChangeParams={setParams}
-        telemetry={telemetry}
-        boxes={boxes}
-        onSpawnBox={handleSpawnBox}
-        onSpawnParkourSteps={handleSpawnParkourSteps}
-        onResetBoxes={handleResetBoxes}
-        onTriggerAnimation={handleTriggerAnimation}
       />
     </div>
   );

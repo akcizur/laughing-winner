@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -741,7 +741,7 @@ export const ThirdPersonViewport: React.FC<ThirdPersonViewportProps> = ({
     playAnimationRef.current = playAnimation;
 
     const gltfLoader = new GLTFLoader();
-    const loadChunkedGlb = async () => {
+    const loadChunkedGlb = async (): Promise<GLTF> => {
       const partUrls = [
         '/assets/models/mixamo_base.glb.part01',
         '/assets/models/mixamo_base.glb.part02',
@@ -761,7 +761,7 @@ export const ThirdPersonViewport: React.FC<ThirdPersonViewportProps> = ({
         combined.set(new Uint8Array(buffer), offset);
         offset += buffer.byteLength;
       }
-      return await new Promise((resolve, reject) => {
+      return await new Promise<GLTF>((resolve, reject) => {
         gltfLoader.parse(combined.buffer, '/assets/models/', resolve, reject);
       });
     };
@@ -788,12 +788,11 @@ export const ThirdPersonViewport: React.FC<ThirdPersonViewportProps> = ({
 
         playAnimation(playerStateRef.current.currentAnimation, false);
         setModelLoaded(true);
-      },
-      undefined,
-      () => {
+      })
+      .catch((error: unknown) => {
+        console.warn('[Playtest] Mixamo model failed to load; using fallback character.', error);
         setModelLoaded(true);
-      }
-    );
+      });
 
     // Camera Mount & Camera3D
     const cameraMount = new THREE.Group();

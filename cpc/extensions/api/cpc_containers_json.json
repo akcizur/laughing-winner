@@ -1,6 +1,0 @@
-{
-  "name": "cpc.containers",
-  "version": "0.1",
-  "manifest_version": 3,
-  "description": "CPC containers extension API"
-}

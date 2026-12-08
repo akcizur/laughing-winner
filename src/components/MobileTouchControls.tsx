@@ -19,6 +19,17 @@ export interface TouchInputState {
   force: number;
 }
 
+interface NippleMoveData {
+  vector: { x: number; y: number };
+  force?: number;
+  angle?: { degree?: number };
+}
+
+interface NippleEvents {
+  on(event: 'start' | 'end', callback: () => void): void;
+  on(event: 'move', callback: (event: unknown, data: NippleMoveData) => void): void;
+}
+
 interface MobileTouchControlsProps {
   touchInputRef: React.MutableRefObject<TouchInputState>;
   onCameraTouchDelta: (deltaX: number, deltaY: number) => void;
@@ -75,18 +86,19 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       threshold: 0.08,
       fadeTime: 180,
       multitouch: true,
-      maxNumberOfNipples: 1,
       restOpacity: 0.78,
       catchDistance: 140,
     });
 
-    manager.on('start', () => {
+    const events = manager as unknown as NippleEvents;
+
+    events.on('start', () => {
       audioManager.unlock();
       touchActivityRef.current();
       setStickTelemetry((prev) => ({ ...prev, active: true }));
     });
 
-    manager.on('move', (_evt, data) => {
+    events.on('move', (_evt, data) => {
       if (!data || !data.vector) return;
       const clampedForce = Math.min(data.force || 0, 1.0);
       const vx = data.vector.x * clampedForce;
@@ -106,7 +118,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
       });
     });
 
-    manager.on('end', () => {
+    events.on('end', () => {
       touchInputRef.current.moveX = 0;
       touchInputRef.current.moveY = 0;
       touchInputRef.current.force = 0;
